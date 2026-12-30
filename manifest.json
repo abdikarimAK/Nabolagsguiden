@@ -1,13 +1,13 @@
 {
   "name": "Nabolagsguiden",
   "short_name": "Nabolag",
-  "description": "Analyser kvaliteten i ditt nabolag",
-  "start_url": "/",
+  "description": "Finn og sammenlign tilbud i norske nabolag",
+  "lang": "nb",
+  "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#fdf8f2",
-  "theme_color": "#2d5f3f",
+  "background_color": "#ffffff",
+  "theme_color": "#121517",
   "icons": [
-    { "src": "https://placehold.co/192x192/2d5f3f/ffffff?text=N", "sizes": "192x192", "type": "image/png" },
-    { "src": "https://placehold.co/512x512/2d5f3f/ffffff?text=N", "sizes": "512x512", "type": "image/png" }
+    { "src": "assets/merke.svg", "sizes": "any", "type": "image/svg+xml" }
   ]
 }
