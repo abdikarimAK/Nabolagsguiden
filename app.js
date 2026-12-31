@@ -471,8 +471,16 @@ function earlierQueries() {
     return [];
   }
 }
+// Older versions could save the device position. Keep these bookmarks
+// removable, but never reuse them as addresses or include them in links.
+const devicePosition = (g) =>
+    !!g.device || g.title === "Min posisjon" || g.address === "Valgt posisjon";
 function openSearch(g, compare) {
   if (!g) return;
+  if (devicePosition(g)) {
+    askSearch(compare);
+    return;
+  }
   if (g.legacy) return search(g.address, compare);
   return run(g, compare);
 }
@@ -491,7 +499,9 @@ function read(k) {
       ...earlierQueries().filter(
           (x) => !valid.some((v) => v.address === x.address),
       ),
-    ].slice(0, 5);
+    ]
+        .filter((g) => !devicePosition(g))
+        .slice(0, 5);
   } catch {
     return [];
   }
@@ -521,7 +531,7 @@ function updateCount() {
   $("#saved-count").hidden = !n;
 }
 function remember(g) {
-  if (g.device) return;
+  if (devicePosition(g)) return;
   write(
       "recent",
       [g, ...read("recent").filter((x) => !x.legacy && key(g) !== key(x))].slice(
@@ -568,7 +578,7 @@ function about() {
   <details><summary>Se beregningen</summary><p>For hver kategori får nærmeste sted 65 × exp(−avstand i meter / 550) poeng. Hvert sted bidrar også med exp(−avstand i meter / 600) til utvalget. Summen deles på måltallet og ganges med 35, med et tak på 35 poeng.</p>
   <p>Måltallet er 3 for dagligvare, 5 for kollektivtransport og mat, og 2 for hver av de øvrige kategoriene. En tom kategori gir 0. Totaltallet er et vektet snitt av de avrundede kategoripoengene.</p></details>
   <details><summary>Kilder og kart</summary><p>Adresser fra <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>. Kartdata © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-bidragsytere</a> (ODbL). Kartgrunnlag fra <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a>. Eksemplene bruker et kartutdrag fra 29.–30. desember 2026. Vi slår sammen nærliggende treff med samme navn. Store områder måles fra et kartpunkt, ikke nødvendigvis inngangen.</p></details>
-  <details><summary>Personvern og søkehistorikk</summary><p>Adresseforslag hentes fra Kartverket. Ved stedsøk kan søket sendes til Nominatim. Overpass mottar koordinater ved nettanalyse, og OpenFreeMap kan motta kartområdet når kartet hentes på nett. Lagrede adresser og de fem siste søkene ligger i denne nettleseren. Posisjonen din lagres bare hvis du velger å lagre den. Delte lenker inneholder de valgte stedene.</p>${button("clear", "Slett siste søk", "close", "outline")}</details>`,
+  <details><summary>Personvern og søkehistorikk</summary><p>Adresseforslag hentes fra Kartverket. Ved stedsøk kan søket sendes til Nominatim. Overpass mottar koordinater ved nettanalyse, og OpenFreeMap kan motta kartområdet når kartet hentes på nett. Lagrede adresser og de fem siste søkene ligger i denne nettleseren. Vi bruker ikke enhetens posisjon. Delte lenker inneholder adressene eller kartpunktene du har valgt, med koordinater.</p>${button("clear", "Slett siste søk", "close", "outline")}</details>`,
   );
 }
 function radiusUI() {
@@ -623,7 +633,6 @@ function fieldUI(id, side) {
     ${homeField ? '<span class="address-letter side-' + side + '" aria-hidden="true">' + (side ? "B" : "A") + "</span>" : icon("pin")}
     <input id="${id}" type="text" role="combobox" aria-autocomplete="list" aria-controls="${id}-list" aria-expanded="false" aria-label="${label}" spellcheck="false" placeholder="${label}" maxlength="160" enterkeyhint="search">
     ${homeField ? '<button type="button" class="erase" hidden aria-label="Fjern adresse ' + (side ? "B" : "A") + '">' + icon("close") + "</button>" : ""}
-    <button type="button" class="locate" aria-label="Bruk min posisjon${homeField ? " som adresse " + (side ? "B" : "A") : ""}" title="Bruk min posisjon">${icon("target")}</button>
     ${homeField ? "" : '<button class="primary go" type="submit" aria-label="Analyser"><span>Analyser</span>' + icon("arrow") + "</button>"}
     </div>
     <div class="matches" hidden id="${id}-list" role="listbox" aria-label="Forslag"></div>
@@ -768,10 +777,6 @@ function bindForm(id, compare, onPick, onEdit) {
       pick(choices[index], true);
     }
   });
-  field.querySelector(".locate").onclick = () => {
-    hide();
-    locate(compare, onPick);
-  };
   if (!onPick)
     form.onsubmit = (e) => {
       e.preventDefault();
@@ -813,7 +818,7 @@ function listRows(k, compare = false) {
               compare && key(g) === key(current().geo)
                   ? ""
                   : `<div class="line">
-  ${button("open", "<span>" + esc(g.address) + "</span>", "pin", "textrow", 'data-key="' + k + '" data-value="' + i + '"')}
+  ${button("open", "<span>" + (devicePosition(g) ? "Tidligere posisjon – skriv inn adresse" : esc(g.address)) + "</span>", "pin", "textrow", 'data-key="' + k + '" data-value="' + i + '"')}
   ${k === "saved" ? smallBtn("remove", "close", "Fjern fra lagrede", 'data-value="' + i + '"') : ""}</div>`,
           )
           .join("")
@@ -899,42 +904,6 @@ async function search(q, compare = false, foundPlace = (g) => run(g, compare)) {
           () => search(q, compare, foundPlace),
       );
   }
-}
-function locate(compare, onPick) {
-  const s = begin(
-      "Finner posisjonen din",
-      "Tillat stedstilgang i nettleseren.",
-  );
-  function fail() {
-    if (!s.aborted)
-      problem(
-          "Fant ikke posisjonen. Sjekk stedstilgang eller skriv inn en adresse.",
-          () => locate(compare),
-      );
-  }
-  if (!navigator.geolocation) return fail();
-  navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        if (s.aborted) return;
-        const g = {
-          title: "Min posisjon",
-          address: "Valgt posisjon",
-          lat: coords.latitude,
-          lon: coords.longitude,
-          device: true,
-        };
-        if (!isFiniteGeo(g))
-          return problem("Velg en adresse i Norge.", () =>
-              onPick ? dismiss() : askSearch(compare),
-          );
-        if (onPick) {
-          dismiss();
-          onPick(g);
-        } else run(g, compare);
-      },
-      fail,
-      { timeout: 9500, maximumAge: 60000 },
-  );
 }
 async function run(
     g,
@@ -1022,7 +991,6 @@ function entryChanged() {
     const filled = !!input.value.trim();
     const row = input.closest(".field");
     row.querySelector(".erase").hidden = !filled;
-    row.querySelector(".locate").hidden = filled;
     row.classList.toggle("filled", filled);
   });
   $("#analyse span").textContent = fields[1].value.trim()
@@ -1084,11 +1052,15 @@ function initHome() {
             id,
             false,
             (geo, enter) => {
-              entry[i] = geo;
+              entry[i] = geo.legacy ? null : geo;
               input.value = geo.example || geo.area ? geo.title : geo.address;
               entryChanged();
-              if (enter) submitEntry();
-              else input.blur();
+              if (!enter) input.blur();
+              else if (i === 0) {
+                fields[1].focus();
+                // A second Enter submits one address. Typing starts a comparison.
+                closeLists[1]();
+              } else submitEntry();
             },
             () => {
               entry[i] = null;
@@ -1142,7 +1114,7 @@ const value = (g) =>
 const metricText = (g) =>
     measure === 1 ? (g.places.length ? trip(g.places[0]) : "–") : value(g);
 const priorityLabel = (g) => (priorities.includes(g.i) ? " <sup>×2</sup>" : "");
-const addressOf = (g) => (g.device ? key(g).replace(",", ", ") : g.address);
+const addressOf = (g) => g.address;
 const ball = (c) =>
     `<i class="ball" style="--color:${c.color}">${icon(c.id)}</i>`;
 const number = (n) => `<span class="big-number">${n}</span>`;
@@ -1582,7 +1554,7 @@ function linkFor() {
   const url = new URL(location.href);
   url.search = "";
   url.hash = "";
-  if (reports.length) {
+  if (reports.length && !reports.some(({ geo }) => devicePosition(geo))) {
     const params = new URLSearchParams();
     reports.forEach(({ geo: g }, i) =>
         params.set(
@@ -1612,9 +1584,7 @@ function updateLocation(mode) {
           ? reports.map((a) => a.geo.title).join(" og ")
           : "Hva har du rundt hjørnet?") + " – Nabolagsguiden";
   if (mode === "none") return;
-  const url = reports.some((a) => a.geo.device)
-      ? location.href.split(/[?#]/)[0]
-      : linkFor();
+  const url = linkFor();
   if (url === location.href) return;
   try {
     history[mode === "push" ? "pushState" : "replaceState"](null, "", url);
@@ -1635,12 +1605,12 @@ async function restore() {
             address,
             lat,
             lon,
-            device: title === "Min posisjon",
           };
           if (
               typeof title !== "string" ||
               typeof address !== "string" ||
               !isFiniteGeo(g) ||
+              devicePosition(g) ||
               title.length > 180 ||
               address.length > 300
           )
@@ -1691,6 +1661,10 @@ async function restore() {
 }
 window.onpopstate = restore;
 async function share() {
+  if (reports.some(({ geo }) => devicePosition(geo))) {
+    toast("Skriv inn en adresse for å dele analysen.");
+    return;
+  }
   const a = current(),
       local = location.protocol === "file:";
   const text =
